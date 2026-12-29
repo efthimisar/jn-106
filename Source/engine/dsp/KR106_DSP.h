@@ -259,6 +259,7 @@ public:
       auto& v = *mVoices[i];
       v.mMidiNote = note;
       v.SetUnisonPitch(pitch);
+      v.mKeyVel = velocity / 127.f;
       v.Trigger(vel, anyBusy);
     }
   }
@@ -389,6 +390,7 @@ public:
     auto& v = *mVoices[voiceIdx];
     v.mMidiNote = note;
     v.SetUnisonPitch(MidiToPitch(note));
+    v.mKeyVel = velocity / 127.f;
     v.Trigger(mIgnoreVelocity ? 1.f : velocity / 127.f, v.GetBusy());
     mVoiceNote[voiceIdx] = note;
     mVoiceAge[voiceIdx] = ++mVoiceAgeCounter;
@@ -543,7 +545,7 @@ public:
     mModulations[kModNoise]  = mNoiseBuffer.data();
 
     mArp.Process(nFrames,
-      [this](int note, int offset) { SendToSynth(note, true,  127, offset); },
+      [this](int note, int offset) { SendToSynth(note, true,  mArp.mNoteVel, offset); },
       [this](int note, int offset) { SendToSynth(note, false, 0,   offset); });
 
     // Drift walk update (per buffer is plenty for sub-Hz LFOs).
@@ -804,6 +806,7 @@ public:
     // second voice for the same pitch.
     if (mKeysDown.test(note)) return;
     mKeysDown.set(note);
+    mArp.mVel[note] = static_cast<uint8_t>(std::max(1, std::min(velocity, 127)));
     if (mArp.mEnabled) { mArp.NoteOn(note); return; }
     SendToSynth(note, true, velocity, 0);
   }

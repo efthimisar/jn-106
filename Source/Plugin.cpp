@@ -12,11 +12,11 @@ using namespace juce;
 static const char* const pages[7][8] = {
     { "bank", "patch", "master_vol", "tuning", "porta_mode", "porta_rate", "hold", "pitch" },
     { "octave", "pulse", "saw", "sub_sw", "dco_sub", "dco_noise", "dco_pwm", "pwm_mode" },
-    { "hpf", "vcf_freq", "vcf_res", "vcf_env_inv", "vcf_env", "vcf_lfo", "vcf_kbd", "vca_level" },
-    { "env_a", "env_d", "env_s", "env_r", "vca_mode", "chorus_off", "chorus_i", "chorus_ii" },
+    { "hpf", "vcf_freq", "vcf_res", "vcf_env_inv", "vcf_env", "vcf_lfo", "vcf_kbd", "vel_vcf" },
+    { "env_a", "env_d", "env_s", "env_r", "vca_mode", "vca_level", "chorus_i", "chorus_ii" },
     { "lfo_rate", "lfo_delay", "lfo_mode", "dco_lfo", "bender_dco", "bender_vcf", "bender_lfo", "mod" },
-    { "arpeggio", "arp_mode", "arp_range", "arp_rate", "arp_sync", "arp_div", "arp_limit_kbd", "transpose" },
-    { "adsr_mode", "oversample", "osc_mode", "ignore_vel", "mono_retrig", "init", nullptr, nullptr } };
+    { "arpeggio", "arp_mode", "arp_range", "arp_rate", "arp_sync", "arp_div", "arp_gate", "transpose" },
+    { "adsr_mode", "oversample", "osc_mode", "ignore_vel", "mono_retrig", "init", "chorus_hiss", "arp_limit_kbd" } };
 
 struct Spec
 {
@@ -39,7 +39,7 @@ public:
         for (int pg = 0; pg < 7; ++pg)
             for (int c = 0; c < 8 && pages[pg][c] != nullptr; ++c)
                 addSpec (pages[pg][c], table);
-        jassert (specs.size() == 54);
+        jassert (specs.size() == 56);
         for (auto& s : specs) seen.push_back (s.value());
         pending.reset (new std::atomic<float>[specs.size()]);
         for (size_t i = 0; i < specs.size(); ++i) pending[i] = unset;
@@ -208,7 +208,6 @@ private:
         else if (s.engine >= 0)
         {
             jnsynth::set (synth, s.engine, v);
-            if (s.key == "chorus_off" && v > 0.5f) { pending[(size_t) i] = 0.0f; triggerAsyncUpdate(); }   // a key, not a state
         }
     }
 
@@ -273,7 +272,6 @@ public:
             const int frame = jlimit (0, 63, roundToInt (s.param->getValue() * 63.0f));
             g.drawImage (image (s.key + ".png"), c.area.getX() + 5, c.area.getY() + 26, 110, 124, 0, frame * 124, 110, 124);
             String text = s.options.isEmpty() ? String (s.value(), 2) : s.options[roundToInt (s.value())];
-            if (s.key == "chorus_off") text = {};
             g.setColour (cream); g.setFont (FontOptions (15.0f, Font::bold));
             g.drawText (text, c.area.getX() + 2, c.area.getY() + 168, 116, 20, Justification::centred);
         }
@@ -378,18 +376,18 @@ private:
         group (0, "LFO", false, { "lfo_rate", "lfo_delay", "lfo_mode" });
         group (0, "DCO", false, { "octave", "dco_lfo", "dco_pwm", "pwm_mode", "pulse", "saw", "sub_sw", "dco_sub", "dco_noise" });
         group (1, "HPF", false, { "hpf" });
-        group (1, "VCF", false, { "vcf_freq", "vcf_res", "vcf_env_inv", "vcf_env", "vcf_lfo", "vcf_kbd" });
+        group (1, "VCF", false, { "vcf_freq", "vcf_res", "vcf_env_inv", "vcf_env", "vcf_lfo", "vcf_kbd", "vel_vcf" });
         group (1, "VCA", false, { "vca_mode", "vca_level" });
         group (1, "ENV", false, { "env_a", "env_d", "env_s", "env_r" });
-        group (1, "VOLUME", false, { "master_vol" });
-        group (2, "CHORUS", true, { "chorus_off", "chorus_i", "chorus_ii" });
-        group (2, "ARPEGGIO", true, { "arpeggio", "arp_mode", "arp_range", "arp_rate" });
+        group (2, "CHORUS", true, { "chorus_hiss", "chorus_i", "chorus_ii" });
+        group (2, "ARPEGGIO", true, { "arpeggio", "arp_mode", "arp_range", "arp_rate", "arp_gate" });
         group (2, "CLOCK", true, { "arp_sync", "arp_div" });
-        group (2, "KEYBOARD", false, { "arp_limit_kbd", "transpose", "hold" });
+        group (2, "KEYBOARD", false, { "transpose", "hold" });
         group (2, "PORTAMENTO", false, { "porta_mode", "porta_rate" });
         group (3, "TUNE", false, { "tuning" });
+        group (3, "VOLUME", false, { "master_vol" });
         group (3, "BENDER", false, { "pitch", "bender_dco", "bender_vcf", "bender_lfo", "mod" });
-        group (3, "SYSTEM", false, { "adsr_mode", "oversample", "osc_mode", "ignore_vel", "mono_retrig" });
+        group (3, "SYSTEM", false, { "adsr_mode", "oversample", "osc_mode", "ignore_vel", "mono_retrig", "arp_limit_kbd" });
         jassert (cells.size() == proc.specs.size() - 1);      // το INIT είναι το κουμπί στην πάνω λωρίδα
     }
 
@@ -423,10 +421,10 @@ private:
             g.fillRect (gr.x + gr.width - 1, y + 12, 1, 182);
         }
         const int logoY = top + 3 * rowH;          // λογότυπο στις τρεις θέσεις που περισσεύουν
-        g.drawImage (image ("jn106p7-right.png"), 1383, logoY + 40, 234, 154, 243, 40, 234, 154);
+        g.drawImage (image ("logo.png"), 1564, logoY + 81, 112, 74, 0, 0, 234, 154);
         g.setColour (blue);
-        g.fillRect (1326, logoY + 8, W - 1332, 9);
-        g.fillRect (1326, logoY + 196, W - 1332, 3);
+        g.fillRect (1566, logoY + 8, W - 1572, 9);
+        g.fillRect (1566, logoY + 196, W - 1572, 3);
         g.fillRect (6, 6, W - 12, 7);
 
         g.setColour (cream); g.setFont (FontOptions (40.0f, Font::bold));

@@ -37,7 +37,7 @@ enum {
     kNumDsp,
     /* settings the processor keeps outside the DSP's SetParam */
     kSetVoices = 100, kSetOversample, kSetIgnoreVel, kSetArpLimitKbd, kSetMonoRetrig, kSetOscMode,
-    kSetChorusOff, kSetArpSync, kSetArpDiv,
+    kSetChorusHiss, kSetVelVcf, kSetArpGate, kSetArpSync, kSetArpDiv,
 };
 
 struct P { const char *key; int id; float def; };
@@ -59,7 +59,7 @@ const P PARAMS[] = {
     {"vca_mode", kVcaMode, 1},       {"vca_level", kVcaLevel, 0.5f},
     {"env_a", kEnvA, 0.25f},         {"env_d", kEnvD, 0.25f},          {"env_s", kEnvS, 0.9f},
     {"env_r", kEnvR, 0.25f},         {"adsr_mode", kAdsrMode, 1},
-    {"chorus_off", kSetChorusOff, 0}, {"chorus_i", kChorusI, 1},       {"chorus_ii", kChorusII, 0},
+    {"chorus_hiss", kSetChorusHiss, 0}, {"vel_vcf", kSetVelVcf, 0}, {"arp_gate", kSetArpGate, 1}, {"chorus_i", kChorusI, 1},       {"chorus_ii", kChorusII, 0},
     {"oversample", kSetOversample, KR106_OS_DEFAULT}, {"osc_mode", kSetOscMode, 1},
     {"ignore_vel", kSetIgnoreVel, 1}, {"arp_limit_kbd", kSetArpLimitKbd, 1}, {"mono_retrig", kSetMonoRetrig, 1},
     {"arp_sync", kSetArpSync, 0},    {"arp_div", kSetArpDiv, 6},
@@ -119,6 +119,7 @@ struct Inst {
             break;
         }
         case kSetIgnoreVel: dsp.mIgnoreVelocity = v > 0.5f; break;
+        case kSetArpGate: dsp.mArp.mGate = 0.05f + 0.95f * (v < 0 ? 0 : v > 1 ? 1 : v); break;
         case kSetArpLimitKbd: dsp.mArp.mLimitToKeyboard = v > 0.5f; break;
         case kSetArpSync: arp_sync = v > 0.5f; dsp.mArp.mSyncToHost = arp_sync && host_ok; break;
         case kSetArpDiv: { int d = (int)lroundf(v); dsp.mArp.mDivision = d < 0 ? 0 : d > 8 ? 8 : d; break; }
@@ -128,14 +129,8 @@ struct Inst {
             dsp.ForEachVoice([m](kr106::Voice<float> &vo) { vo.mOscMode = m; });
             break;
         }
-        case kSetChorusOff:
-            if (v > 0.5f) {   /* the OFF key: both chorus keys up */
-                for (const char *k : {"chorus_i", "chorus_ii"}) {
-                    int j = find(k);
-                    if (val[j] > 0.5f) { apply(j, 0); note_changed(j); }
-                }
-            }
-            break;
+        case kSetChorusHiss: dsp.mChorus.mHiss = v < 0 ? 0 : v > 1 ? 1 : v; break;
+        case kSetVelVcf: dsp.ForEachVoice([v](kr106::Voice<float> &vo) { vo.mVelVcf = v; }); break;
         case kTranspose:
             transpose_mode = v > 0.5f;
             dsp.SetParam(id, v);
@@ -150,7 +145,6 @@ struct Inst {
     }
 
     void set(int i, float v) {
-        if (PARAMS[i].id == kSetChorusOff) { apply(i, v); val[i] = 0; return; }   /* a trigger: nothing to hold */
         apply(i, v);
     }
 
@@ -241,7 +235,6 @@ int get_param(void *p, const char *key, char *buf, int len) {
         std::string s;
         char t[64];
         for (int i = 0; i < NP; i++) {
-            if (PARAMS[i].id == kSetChorusOff) continue;
             snprintf(t, sizeof t, "%s=%g;", PARAMS[i].key, e->val[i]);
             s += t;
         }

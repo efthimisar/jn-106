@@ -86,7 +86,9 @@
    "options": [
     "Up",
     "Up/Down",
-    "Down"
+    "Down",
+    "Random",
+    "Played"
    ],
    "default": "Up"
   },
@@ -314,14 +316,11 @@
    "default": "J106"
   },
   {
-   "key": "chorus_off",
-   "name": "Chorus Off",
-   "options": [
-    "Off",
-    "On"
-   ],
-   "default": "Off",
-   "momentary": true
+   "key": "chorus_hiss",
+   "name": "Chorus Hiss",
+   "min": 0,
+   "max": 1,
+   "default": 0
   },
   {
    "key": "chorus_i",
@@ -419,6 +418,20 @@
     "On"
    ],
    "default": "Off"
+  },
+  {
+   "key": "vel_vcf",
+   "name": "VCF Velocity",
+   "min": 0,
+   "max": 1,
+   "default": 0
+  },
+  {
+   "key": "arp_gate",
+   "name": "Arp Gate",
+   "min": 0,
+   "max": 1,
+   "default": 1
   }
  ]
 }

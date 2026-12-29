@@ -579,6 +579,8 @@ static constexpr float kCenterDelayMs = 3.30f;   // was 3.20f
     }
   }
 
+  float mHiss = 0.f;   // ένταση του αναλογικού θορύβου του chorus
+
   void Clear()
   {
     mLine0.Clear();
@@ -742,8 +744,8 @@ static constexpr float kCenterDelayMs = 3.30f;   // was 3.20f
     float bbdIn1 =
         (wetPink1 + noiseN1 * kBBDLeakageGain * leakAmount1 + click1Pri - click1Slo) * mClockMul;
 
-    float wet0 = mLine0.Process(input, delay0samp, bbdIn0);
-    float wet1 = mLine1.Process(input, delay1samp, bbdIn1);
+    float wet0 = mLine0.Process(input, delay0samp, bbdIn0 * mHiss);   // JN-106: HISS 0 = καθαρό, 1 = όπως το αυθεντικό
+    float wet1 = mLine1.Process(input, delay1samp, bbdIn1 * mHiss);
 
     // Signal-path BBD charge-transfer efficiency loss. Still applies to the
     // signal flowing through the delay line (and to the injected noise that
@@ -760,11 +762,11 @@ static constexpr float kCenterDelayMs = 3.30f;   // was 3.20f
     // rejection on hardware is 15-20 dB, so NOT common-mode.
     float clickSum0 = click0Pri;
     float clickSum1 = click1Pri;
-    wet0 += mClickRing0.Process(clickSum0) * kClickRingGain * mClockMul;
-    wet1 += mClickRing1.Process(clickSum1) * kClickRingGain * mClockMul;
+    wet0 += mClickRing0.Process(clickSum0) * kClickRingGain * mClockMul * mHiss;
+    wet1 += mClickRing1.Process(clickSum1) * kClickRingGain * mClockMul * mHiss;
 
     // Mains ripple (post-BBD, shared on hardware).
-    const float ripple = mWetRipple.Process() * mMainsMul;
+    const float ripple = mWetRipple.Process() * mMainsMul * mHiss;
     wet0 += ripple;
     wet1 += ripple;
 

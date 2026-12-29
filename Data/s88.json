@@ -1,7 +1,6 @@
 {
  "format": 1,
  "noText": [
-  "chorus_off",
   "init"
  ],
  "pageSize": [
@@ -69,7 +68,7 @@
     "vcf_env",
     "vcf_lfo",
     "vcf_kbd",
-    "vca_level"
+    "vel_vcf"
    ]
   },
   {
@@ -82,7 +81,7 @@
     "env_s",
     "env_r",
     "vca_mode",
-    "chorus_off",
+    "vca_level",
     "chorus_i",
     "chorus_ii"
    ]
@@ -113,7 +112,7 @@
     "arp_rate",
     "arp_sync",
     "arp_div",
-    "arp_limit_kbd",
+    "arp_gate",
     "transpose"
    ]
   },
@@ -127,7 +126,9 @@
     "osc_mode",
     "ignore_vel",
     "mono_retrig",
-    "init"
+    "init",
+    "chorus_hiss",
+    "arp_limit_kbd"
    ]
   }
  ]

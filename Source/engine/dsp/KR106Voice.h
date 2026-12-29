@@ -66,6 +66,8 @@ public:
   int mVcfEnvInvert = 1;       // 1 or -1
   int mVcaMode      = 0;       // 0=ADSR, 1=Gate
   float mVelocity   = 0.f;     // stored from Trigger()
+  float mKeyVel     = 1.f;     // η δύναμη του πλήκτρου (0..1), και όταν η ένταση την αγνοεί
+  float mVelVcf     = 0.f;     // VCF VEL: πόσο κλείνει το φίλτρο το απαλό πάτημα
   // Returns the scope sync frequency: base pitch with octave transpose,
   // pitch offset, and bend, but without LFO (so scope timebase is stable).
   float GetScopeSyncCPS() const
@@ -1294,6 +1296,8 @@ public:
         float vcfHz = kr106::dacToHz(mVcfDacNext, mVcfFrqTrim, mVcfWidthTrim);
         vcfCPS = vcfHz * mInvNyq;
       }
+
+      vcfCPS *= exp2f(mVelVcf * 4.f * (mKeyVel - 1.f));   // JN-106: έως 4 οκτάβες πιο κλειστό στο απαλό
 
       // --- VCF CV slew (one-pole RC on cutoff, models analog CV smoothing) ---
       mVcfSlew += mVcfSlewCoeff * (vcfCPS - mVcfSlew);

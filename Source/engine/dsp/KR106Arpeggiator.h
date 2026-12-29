@@ -7,7 +7,7 @@
 
 // KR-106 arpeggiator
 //
-// Modes: Up, Up/Down, Down
+// Modes: Up, Up/Down, Down, Random, Played (JN-106)
 // Range: 1 oct (held notes only), 2 oct, Full (3 oct)
 // Rate: steps per minute (from slider, 60-960 BPM)
 //
@@ -65,7 +65,13 @@ static inline float sliderFromDivision(int d)
 struct Arpeggiator
 {
   bool mEnabled = false;
-  int mMode = 0;       // 0=Up, 1=Up/Down, 2=Down
+  int mMode = 0;       // 0=Up, 1=Up/Down, 2=Down, 3=Random, 4=Played
+  float mGate = 1.f;   // πόσο από το βήμα κρατάει η νότα (1 = ολόκληρο, όπως πριν)
+  uint8_t mVel[128] = {}; // η δύναμη κάθε πλήκτρου (0 = άγνωστη -> 127)
+  int mNoteVel = 127;  // η δύναμη της νότας του τρέχοντος βήματος
+  std::vector<int> mPlayed; // με τη σειρά που πατήθηκαν
+  int mLastIdx = -1;
+  uint32_t mSeed = 0x2545F491u;
   int mRange = 0;      // 0=1oct, 1=2oct, 2=3oct
   float mRate = 120.f; // steps per minute (mapped from slider)
   float mSampleRate = 44100.f;
@@ -116,7 +122,7 @@ struct Arpeggiator
 
   std::vector<int> mHeldNotes; // sorted ascending
 
-  Arpeggiator() { mHeldNotes.reserve(128); }
+  Arpeggiator() { mHeldNotes.reserve(128); mPlayed.reserve(128); }
   int mStepIndex = 0;
   int mDirection = 1;  // 1=ascending, -1=descending (for Up/Down)
   float mPhase = 0.f;
@@ -131,6 +137,7 @@ struct Arpeggiator
     auto it = std::lower_bound(mHeldNotes.begin(), mHeldNotes.end(), note);
     if (it != mHeldNotes.end() && *it == note) return; // already held
     mHeldNotes.insert(it, note);
+    mPlayed.push_back(note);
 
     // First note in: trigger immediately on next process call
     if (mHeldNotes.size() == 1)
@@ -146,6 +153,7 @@ struct Arpeggiator
     auto it = std::find(mHeldNotes.begin(), mHeldNotes.end(), note);
     if (it != mHeldNotes.end())
       mHeldNotes.erase(it);
+    mPlayed.erase(std::remove(mPlayed.begin(), mPlayed.end(), note), mPlayed.end());
 
     if (mHeldNotes.empty())
     {
@@ -158,6 +166,7 @@ struct Arpeggiator
   void Reset()
   {
     mHeldNotes.clear();
+    mPlayed.clear();
     mStepIndex = 0;
     mDirection = 1;
     mPhase = 0.f;
@@ -187,12 +196,12 @@ struct Arpeggiator
   }
 
   // Note at ascending index in the full sequence
-  int SeqNote(int idx) const
+  int SeqNote(int idx)
   {
     int i = 0;
     int octaves = mRange + 1;
     for (int oct = 0; oct < octaves; oct++)
-      for (int n : mHeldNotes)
+      for (int n : (mMode == 4 && mPlayed.size() == mHeldNotes.size()) ? mPlayed : mHeldNotes)
       {
         int note = n + oct * 12;
         if (mLimitToKeyboard)
@@ -203,7 +212,7 @@ struct Arpeggiator
         {
           if (note > 127) continue;
         }
-        if (i == idx) return note;
+        if (i == idx) { mNoteVel = mVel[n] ? mVel[n] : 127; return note; }
         i++;
       }
     return -1;
@@ -239,6 +248,21 @@ struct Arpeggiator
 
       case 2: // Down
         note = SeqNote(len - 1 - mStepIndex);
+        mStepIndex = (mStepIndex + 1) % len;
+        break;
+
+      case 3: // Random — όχι δύο φορές στη σειρά η ίδια θέση
+      {
+        mSeed ^= mSeed << 13; mSeed ^= mSeed >> 17; mSeed ^= mSeed << 5;
+        int idx = static_cast<int>(mSeed % static_cast<uint32_t>(len > 1 ? len - 1 : 1));
+        if (len > 1 && idx >= mLastIdx && mLastIdx >= 0) idx++;
+        mLastIdx = idx = std::min(idx, len - 1);
+        note = SeqNote(idx);
+        break;
+      }
+
+      case 4: // Played
+        note = SeqNote(mStepIndex);
         mStepIndex = (mStepIndex + 1) % len;
         break;
 
@@ -280,6 +304,13 @@ struct Arpeggiator
           double beatPos = mHostBeatPos + s * beatsPerSample;
           int64_t stepNow = static_cast<int64_t>(std::floor(beatPos / divBeats));
 
+          if (stepNow == mLastSyncStep && mLastNote >= 0 && mGate < 0.999f
+              && beatPos / divBeats - static_cast<double>(stepNow) >= mGate)
+          {
+            noteOff(mLastNote, s);
+            mLastNote = -1;
+          }
+
           if (stepNow != mLastSyncStep)
           {
             mLastSyncStep = stepNow;
@@ -306,6 +337,7 @@ struct Arpeggiator
       for (int s = 0; s < nFrames; s++)
       {
         mPhase += inc;
+        if (mPhase >= mGate && mPhase < 1.f && mGate < 0.999f && mLastNote >= 0) { noteOff(mLastNote, s); mLastNote = -1; }
         if (mPhase >= 1.f)
         {
           mPhase -= 1.f;
@@ -331,6 +363,7 @@ struct Arpeggiator
     for (int s = 0; s < nFrames; s++)
     {
       mPhase += inc;
+      if (mPhase >= mGate && mPhase < 1.f && mGate < 0.999f && mLastNote >= 0) { noteOff(mLastNote, s); mLastNote = -1; }
       if (mPhase >= 1.f)
       {
         mPhase -= 1.f;
