@@ -1,5 +1,8 @@
 {
  "format": 1,
+ "noText": [
+  "chorus_off"
+ ],
  "pageSize": [
   960,
   237

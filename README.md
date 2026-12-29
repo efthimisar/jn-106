@@ -1,5 +1,5 @@
 # JN-106 (Prisma Audio)
-Six-voice Juno-60 / Juno-106 synth, VST3 for macOS. Seven-page panel, 256 factory patches.
+Six-voice Juno-60 / Juno-106 synth, VST3 for macOS. One-window panel with a scope, 256 factory patches.
 
 - `Contents/Resources/S88/` inside the plugin holds the same pages for a host to show on two 480 px screens (`s88.json`).
 - Every push to `main` builds the plugin with GitHub Actions (artifact `JN-106-mac`).

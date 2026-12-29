@@ -1,4 +1,4 @@
-// JN-106 (Prisma Audio): VST3 around the KR-106 engine, with the seven-page panel.
+// JN-106 (Prisma Audio): VST3 around the KR-106 engine, with a one-window panel and seven hardware-screen pages.
 #include <juce_audio_processors/juce_audio_processors.h>
 #include <juce_gui_basics/juce_gui_basics.h>
 #include <BinaryData.h>
@@ -17,7 +17,6 @@ static const char* const pages[7][8] = {
     { "lfo_rate", "lfo_delay", "lfo_mode", "dco_lfo", "bender_dco", "bender_vcf", "bender_lfo", "mod" },
     { "arpeggio", "arp_mode", "arp_range", "arp_rate", "arp_sync", "arp_div", "arp_limit_kbd", "transpose" },
     { "adsr_mode", "oversample", "osc_mode", "ignore_vel", "mono_retrig", nullptr, nullptr, nullptr } };
-static const char* const pageNames[7] = { "PLAY", "DCO", "FILTER", "ENV", "LFO", "ARP", "SYSTEM" };
 
 struct Spec
 {
@@ -97,6 +96,10 @@ public:
         }
         if (total > at) jnsynth::render (synth, l + at, r + at, total - at);
 
+        const uint32 w = scopePos.load (std::memory_order_relaxed);
+        for (int n = 0; n < total; ++n) scope[(w + (uint32) n) % scopeSize].store (l[n], std::memory_order_relaxed);
+        scopePos.store (w + (uint32) total, std::memory_order_release);
+
         for (int e = jnsynth::changed (synth); e >= 0; e = jnsynth::changed (synth))   // CC, sustain pedal, chorus off
             for (size_t i = 0; i < specs.size(); ++i)
                 if (specs[i].engine == e) { pending[i] = jnsynth::get (synth, e); triggerAsyncUpdate(); }
@@ -134,6 +137,9 @@ public:
     }
 
     std::atomic<int> page { 0 };
+    static constexpr uint32 scopeSize = 4096;            // τελευταία δείγματα εξόδου για τον παλμογράφο
+    std::array<std::atomic<float>, scopeSize> scope {};
+    std::atomic<uint32> scopePos { 0 };
 
 private:
     static constexpr float unset = -1000.0f;
@@ -223,48 +229,54 @@ private:
     }
 };
 
-// The panel is drawn at its native 960 x 237 (two 480 px halves, as on a pair of hardware screens) under a row of page tabs.
+// One window with every control, in the same artwork as the hardware-screen pages: a top strip (patch name, scope) over four rows.
 class Panel : public Component, private Timer
 {
 public:
-    static constexpr int W = 960, H = 271, top = 34;
-    explicit Panel (Processor& p) : proc (p) { setSize (W, H); startTimerHz (30); }
+    static constexpr int W = 1680, H = 1056, top = 96, rowH = 240;
+    explicit Panel (Processor& p) : proc (p)
+    {
+        setSize (W, H);
+        setOpaque (true);
+        layout();
+        startTimerHz (30);
+    }
 
     void paint (Graphics& g) override
     {
-        const int pg = proc.page.load();
-        g.fillAll (Colour (0xff101012));
-        for (int i = 0; i < 7; ++i)
+        if (back.isNull()) drawBack();
+        g.drawImageAt (back, 0, 0);
+        for (const auto& c : cells)
         {
-            const Rectangle<int> tab (i * W / 7 + 3, 4, W / 7 - 6, top - 8);
-            g.setColour (Colour (i == pg ? 0xffda423b : 0xff38383b)); g.fillRoundedRectangle (tab.toFloat(), 4.0f);
-            g.setColour (Colour (0xfff4efdc)); g.setFont (FontOptions (14.0f, Font::bold));
-            g.drawText (pageNames[i], tab, Justification::centred);
-        }
-        g.drawImageAt (image ("jn106p" + String (pg + 1) + "-left.png"), 0, top);
-        g.drawImageAt (image ("jn106p" + String (pg + 1) + "-right.png"), 480, top);
-        for (int c = 0; c < 8 && pages[pg][c] != nullptr; ++c)
-        {
-            const auto& s = proc.specs[(size_t) proc.find (pages[pg][c])];
-            const int x = 60 + c * 120;
+            if (! g.clipRegionIntersects (c.area)) continue;
+            const auto& s = proc.specs[(size_t) c.spec];
             const int frame = jlimit (0, 63, roundToInt (s.param->getValue() * 63.0f));
-            g.drawImage (image (s.key + ".png"), x - 55, top + 66, 110, 124, 0, frame * 124, 110, 124);
+            g.drawImage (image (s.key + ".png"), c.area.getX() + 5, c.area.getY() + 26, 110, 124, 0, frame * 124, 110, 124);
             String text = s.options.isEmpty() ? String (s.value(), 2) : s.options[roundToInt (s.value())];
-            if (s.key == "patch") text = proc.patchName();
             if (s.key == "chorus_off") text = {};
-            g.setColour (Colour (0xfff4efdc)); g.setFont (FontOptions (15.0f, Font::bold));
-            g.drawText (text, x - 58, top + 208, 116, 20, Justification::centred);
+            g.setColour (cream); g.setFont (FontOptions (15.0f, Font::bold));
+            g.drawText (text, c.area.getX() + 2, c.area.getY() + 168, 116, 20, Justification::centred);
         }
+        if (g.clipRegionIntersects (nameBox))
+        {
+            const auto bank = proc.specs[(size_t) proc.find ("bank")];
+            const auto patch = proc.specs[(size_t) proc.find ("patch")];
+            g.setColour (Colour (0xffff6046)); g.setFont (FontOptions (24.0f, Font::bold));
+            g.drawText (bank.options[roundToInt (bank.value())] + " " + patch.options[roundToInt (patch.value())] + "   " + proc.patchName(),
+                        nameBox, Justification::centred);
+        }
+        if (g.clipRegionIntersects (scopeBox)) drawScope (g);
     }
 
     void mouseDown (const MouseEvent& e) override
     {
         drag = -1;
-        if (e.y < top) { proc.page = jlimit (0, 6, e.x * 7 / W); repaint(); return; }
-        const int i = at (e);
-        if (i < 0) return;
-        auto& s = proc.specs[(size_t) i];
-        const int col = jlimit (0, 7, e.x / 120), x = e.x - col * 120, y = e.y - top;
+        if (prevBox.contains (e.getPosition())) { step (-1); return; }
+        if (nextBox.contains (e.getPosition())) { step (1); return; }
+        const auto* c = at (e);
+        if (c == nullptr) return;
+        auto& s = proc.specs[(size_t) c->spec];
+        const int x = e.x - c->area.getX(), y = e.y - c->area.getY() + 40;
         if (s.key == "bank")          // two rows of buttons: 60 / 106, A / B
         {
             const int cur = roundToInt (s.value()), side = x < 60 ? 0 : 1;
@@ -277,7 +289,7 @@ public:
             choose (s, s.value() > 0.5f ? 0 : 1);            // push buttons
         else
         {
-            drag = i; dragStart = s.param->getValue(); moved = false;
+            drag = c->spec; dragStart = s.param->getValue(); moved = false;
             s.param->beginChangeGesture();
         }
     }
@@ -289,7 +301,6 @@ public:
         const float range = s.key == "patch" ? 640.0f : 180.0f;
         const float dir = s.options.isEmpty() || s.key == "patch" ? -1.0f : 1.0f;     // switches list downwards
         s.param->setValueNotifyingHost (jlimit (0.0f, 1.0f, dragStart + dir * (float) e.getDistanceFromDragStartY() / range));
-        repaint();
     }
     void mouseUp (const MouseEvent&) override
     {
@@ -298,45 +309,146 @@ public:
         if (! moved && ! s.options.isEmpty() && s.key != "patch")   // a click steps a switch
             s.param->setValueNotifyingHost (s.param->convertTo0to1 ((float) ((roundToInt (s.value()) + 1) % s.options.size())));
         s.param->endChangeGesture();
-        drag = -1; repaint();
+        drag = -1;
     }
     void mouseDoubleClick (const MouseEvent& e) override
     {
-        const int i = at (e);
-        if (i >= 0 && proc.specs[(size_t) i].options.isEmpty())
-            proc.specs[(size_t) i].param->setValueNotifyingHost (proc.specs[(size_t) i].param->getDefaultValue());
+        const auto* c = at (e);
+        if (c != nullptr && proc.specs[(size_t) c->spec].options.isEmpty())
+            proc.specs[(size_t) c->spec].param->setValueNotifyingHost (proc.specs[(size_t) c->spec].param->getDefaultValue());
     }
     void mouseWheelMove (const MouseEvent& e, const MouseWheelDetails& w) override
     {
-        const int i = at (e);
-        if (i < 0 || w.deltaY == 0) return;
-        auto& s = proc.specs[(size_t) i];
+        const auto* c = at (e);
+        if (c == nullptr || w.deltaY == 0) return;
+        auto& s = proc.specs[(size_t) c->spec];
         const float step = s.options.isEmpty() ? 0.02f : 1.0f / (float) (s.options.size() - 1);
         s.param->setValueNotifyingHost (jlimit (0.0f, 1.0f, s.param->getValue() + (w.deltaY > 0 ? step : -step)));
-        repaint();
     }
 
 private:
+    struct Cell { Rectangle<int> area; int spec = 0; float shown = -1.0f; };
+    struct Group { const char* title; bool blue; int row, x, width; };
     Processor& proc;
+    std::vector<Cell> cells;
+    std::vector<Group> groups;
     std::map<String, Image> images;
+    Image back;
+    const Colour cream { 0xfff4efdc }, red { 0xffda423b }, blue { 0xff6faef0 };
+    const Rectangle<int> prevBox { 196, 30, 44, 46 }, nameBox { 250, 26, 450, 54 }, nextBox { 710, 30, 44, 46 }, scopeBox { 790, 22, 870, 64 };
     int drag = -1;
     float dragStart = 0;
-    bool moved = false;
+    bool moved = false, scopeQuiet = false;
 
-    void timerCallback() override { repaint(); }
-    int at (const MouseEvent& e) const
+    void layout()
     {
-        const int c = e.x / 120, pg = proc.page.load();
-        if (e.y < top || c < 0 || c > 7 || pages[pg][c] == nullptr) return -1;
-        return proc.find (pages[pg][c]);
+        auto group = [this] (int row, const char* title, bool isBlue, std::initializer_list<const char*> keys)
+        {
+            int x = 0;
+            for (const auto& g : groups) if (g.row == row) x = g.x + g.width;
+            groups.push_back ({ title, isBlue, row, x, (int) keys.size() * 120 });
+            for (auto* key : keys)
+            {
+                cells.push_back ({ { x, top + row * rowH + 40, 120, 190 }, proc.find (key), -1.0f });
+                x += 120;
+            }
+        };
+        group (0, "PATCH", true, { "bank", "patch" });
+        group (0, "LFO", false, { "lfo_rate", "lfo_delay", "lfo_mode" });
+        group (0, "DCO", false, { "octave", "dco_lfo", "dco_pwm", "pwm_mode", "pulse", "saw", "sub_sw", "dco_sub", "dco_noise" });
+        group (1, "HPF", false, { "hpf" });
+        group (1, "VCF", false, { "vcf_freq", "vcf_res", "vcf_env_inv", "vcf_env", "vcf_lfo", "vcf_kbd" });
+        group (1, "VCA", false, { "vca_mode", "vca_level" });
+        group (1, "ENV", false, { "env_a", "env_d", "env_s", "env_r" });
+        group (1, "VOLUME", false, { "master_vol" });
+        group (2, "CHORUS", true, { "chorus_off", "chorus_i", "chorus_ii" });
+        group (2, "ARPEGGIO", true, { "arpeggio", "arp_mode", "arp_range", "arp_rate" });
+        group (2, "CLOCK", true, { "arp_sync", "arp_div" });
+        group (2, "KEYBOARD", false, { "arp_limit_kbd", "transpose", "hold" });
+        group (2, "PORTAMENTO", false, { "porta_mode", "porta_rate" });
+        group (3, "TUNE", false, { "tuning" });
+        group (3, "BENDER", false, { "pitch", "bender_dco", "bender_vcf", "bender_lfo", "mod" });
+        group (3, "SYSTEM", false, { "adsr_mode", "oversample", "osc_mode", "ignore_vel", "mono_retrig" });
+        jassert (cells.size() == proc.specs.size());
     }
-    void choose (Spec& s, int v)
+
+    // Everything that never moves, drawn once: panel colour, printed labels (cut from the page art), bars, titles, boxes.
+    void drawBack()
     {
-        s.param->beginChangeGesture();
-        s.param->setValueNotifyingHost (s.param->convertTo0to1 ((float) v));
-        s.param->endChangeGesture();
-        repaint();
+        back = Image (Image::RGB, W, H, true);
+        Graphics g (back);
+        g.fillAll (Colour (0xff101012));
+        const Image shade = image ("jn106p4-left.png");       // μια κάθετη λωρίδα του φόντου των σελίδων
+        g.drawImage (shade, 0, 0, W, 90, 118, 40, 1, 90);
+        for (int r = 0; r < 4; ++r) g.drawImage (shade, 0, top + r * rowH, W, 237, 118, 0, 1, 237);
+        for (const auto& c : cells)
+        {
+            const auto& key = proc.specs[(size_t) c.spec].key;
+            for (int pg = 0; pg < 7; ++pg)
+                for (int i = 0; i < 8; ++i)
+                    if (pages[pg][i] != nullptr && key == pages[pg][i])
+                        g.drawImage (image ("jn106p" + String (pg + 1) + (i < 4 ? "-left.png" : "-right.png")),
+                                     c.area.getX(), c.area.getY(), 120, 154, (i % 4) * 120, 40, 120, 154);
+        }
+        for (const auto& gr : groups)
+        {
+            const int y = top + gr.row * rowH;
+            g.setColour (gr.blue ? blue : red);
+            g.fillRect (gr.x + 6, y + 8, gr.width - 12, 9);
+            g.fillRect (gr.x + 6, y + 196, gr.width - 12, 3);
+            g.setColour (cream); g.setFont (FontOptions (13.0f, Font::bold));
+            g.drawText (gr.title, gr.x, y + 21, gr.width, 18, Justification::centred);
+            g.setColour (Colour (0xff848486));
+            g.fillRect (gr.x + gr.width - 1, y + 12, 1, 182);
+        }
+        const int logoY = top + 3 * rowH;          // λογότυπο στις τρεις θέσεις που περισσεύουν
+        g.drawImage (image ("jn106p7-right.png"), 1322, logoY + 40, 356, 154, 120, 40, 356, 154);
+        g.setColour (blue);
+        g.fillRect (1326, logoY + 8, W - 1332, 9);
+        g.fillRect (1326, logoY + 196, W - 1332, 3);
+        g.fillRect (6, 6, W - 12, 7);
+
+        g.setColour (cream); g.setFont (FontOptions (40.0f, Font::bold));
+        g.drawText ("JN-106", 28, 20, 160, 64, Justification::centredLeft);
+        g.setColour (Colour (0xff280e0e)); g.fillRoundedRectangle (nameBox.toFloat(), 6.0f);
+        for (const auto& b : { prevBox, nextBox })
+        {
+            g.setColour (Colour (0xffe8e2ce)); g.fillRoundedRectangle (b.toFloat(), 5.0f);
+            Path arrow;
+            const auto m = b.getCentre().toFloat();
+            const float d = b == prevBox ? -1.0f : 1.0f;
+            arrow.addTriangle (m.x + d * 9.0f, m.y, m.x - d * 7.0f, m.y - 11.0f, m.x - d * 7.0f, m.y + 11.0f);
+            g.setColour (Colour (0xff1e1e20)); g.fillPath (arrow);
+        }
     }
+
+    void drawScope (Graphics& g)
+    {
+        g.setColour (Colour (0xff0e1012)); g.fillRoundedRectangle (scopeBox.toFloat(), 6.0f);
+        constexpr int shown = 1024, window = 2048;
+        std::array<float, (size_t) window> v {};
+        const uint32 w = proc.scopePos.load (std::memory_order_acquire);
+        float peak = 0.0f;
+        for (int i = 0; i < window; ++i)
+        {
+            v[(size_t) i] = proc.scope[(w - (uint32) window + (uint32) i) % Processor::scopeSize].load (std::memory_order_relaxed);
+            peak = jmax (peak, std::abs (v[(size_t) i]));
+        }
+        int start = window - shown;                 // σταθερή εικόνα: αρχίζουμε σε ανοδικό πέρασμα από το μηδέν
+        for (int i = window - shown; i > 0; --i)
+            if (v[(size_t) i - 1] <= 0.0f && v[(size_t) i] > 0.0f) { start = i; break; }
+        const float gain = 26.0f / jmax (0.1f, peak);
+        const auto box = scopeBox.toFloat().reduced (12.0f, 4.0f);
+        Path p;
+        for (int i = 0; i < shown; i += 2)
+        {
+            const float x = box.getX() + box.getWidth() * (float) i / (float) (shown - 1);
+            const float y = box.getCentreY() - v[(size_t) (start + i)] * gain;
+            if (i == 0) p.startNewSubPath (x, y); else p.lineTo (x, y);
+        }
+        g.setColour (blue); g.strokePath (p, PathStrokeType (2.0f));
+    }
+
     Image image (const String& file)
     {
         auto& img = images[file];
@@ -350,6 +462,47 @@ private:
                 }
         return img;
     }
+
+    // Ξαναζωγραφίζεται μόνο ό,τι άλλαξε.
+    void timerCallback() override
+    {
+        bool patchChanged = false;
+        for (auto& c : cells)
+        {
+            const auto& s = proc.specs[(size_t) c.spec];
+            const float v = s.param->getValue();
+            if (approximatelyEqual (v, c.shown)) continue;
+            c.shown = v;
+            patchChanged = patchChanged || s.key == "bank" || s.key == "patch";
+            repaint (c.area);
+        }
+        if (patchChanged) repaint (nameBox);
+        float peak = 0.0f;
+        for (const auto& x : proc.scope) peak = jmax (peak, std::abs (x.load (std::memory_order_relaxed)));
+        const bool quiet = peak < 1.0e-4f;
+        if (! (quiet && scopeQuiet)) repaint (scopeBox);
+        scopeQuiet = quiet;
+    }
+
+    const Cell* at (const MouseEvent& e) const
+    {
+        for (const auto& c : cells) if (c.area.contains (e.getPosition())) return &c;
+        return nullptr;
+    }
+    void choose (Spec& s, int v)
+    {
+        s.param->beginChangeGesture();
+        s.param->setValueNotifyingHost (s.param->convertTo0to1 ((float) v));
+        s.param->endChangeGesture();
+    }
+    void step (int d)             // προηγούμενος / επόμενος ήχος, και στις τέσσερις ομάδες
+    {
+        auto& bank = proc.specs[(size_t) proc.find ("bank")];
+        auto& patch = proc.specs[(size_t) proc.find ("patch")];
+        const int n = (roundToInt (bank.value()) * 64 + roundToInt (patch.value()) + d + 256) % 256;
+        if (roundToInt (bank.value()) != n / 64) choose (bank, n / 64);
+        choose (patch, n % 64);
+    }
 };
 
 class Editor : public AudioProcessorEditor
@@ -360,8 +513,8 @@ public:
         addAndMakeVisible (panel);
         setResizable (true, true);
         getConstrainer()->setFixedAspectRatio ((double) Panel::W / Panel::H);
-        setResizeLimits (Panel::W, Panel::H, Panel::W * 2, Panel::H * 2);
-        setSize (Panel::W * 5 / 4, Panel::H * 5 / 4);
+        setResizeLimits (Panel::W / 2, Panel::H / 2, Panel::W * 3 / 2, Panel::H * 3 / 2);
+        setSize (Panel::W * 3 / 4, Panel::H * 3 / 4);
     }
     void resized() override { panel.setTransform (AffineTransform::scale ((float) getWidth() / Panel::W)); }
 private:
