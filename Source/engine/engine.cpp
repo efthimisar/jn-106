@@ -45,7 +45,7 @@ struct P { const char *key; int id; float def; };
 /* params.json's order. `def` is the value the engine starts with (the same as params.json's default). */
 const P PARAMS[] = {
     {"tuning", kTuning, 0},          {"master_vol", kMasterVol, 0.3f}, {"porta_rate", kPortaRate, 0},
-    {"bender_dco", kBenderDco, 0},   {"bender_vcf", kBenderVcf, 0},    {"bender_lfo", kBenderLfo, 0},
+    {"bender_dco", kBenderDco, 0.17f},   {"bender_vcf", kBenderVcf, 0},    {"bender_lfo", kBenderLfo, 0.25f},
     {"porta_mode", kPortaMode, 1},
     {"transpose", kTranspose, 0},    {"hold", kHold, 0},               {"arpeggio", kArpeggio, 0},
     {"arp_mode", kArpMode, 0},       {"arp_range", kArpRange, 0},      {"arp_rate", kArpRate, 30.f / 128},
@@ -114,8 +114,8 @@ struct Inst {
             break;
         case kSetOversample: {
             int o = (int)lroundf(v);
-            os_opt = o < 0 ? 0 : o > 1 ? 1 : o;
-            dsp.SetOversample(1 << os_opt);
+            os_opt = o < 0 ? 0 : o > 1 ? 1 : o;   // 0 = 2x, 1 = 4x
+            dsp.SetOversample(2 << os_opt);
             break;
         }
         case kSetIgnoreVel: dsp.mIgnoreVelocity = v > 0.5f; break;

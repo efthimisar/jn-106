@@ -27,7 +27,7 @@
    "name": "Bender DCO",
    "min": 0.0,
    "max": 1.0,
-   "default": 0.0
+   "default": 0.17
   },
   {
    "key": "bender_vcf",
@@ -41,7 +41,7 @@
    "name": "Bender LFO",
    "min": 0.0,
    "max": 1.0,
-   "default": 0.0
+   "default": 0.25
   },
   {
    "key": "porta_mode",
@@ -345,10 +345,10 @@
    "key": "oversample",
    "name": "VCF Oversample",
    "options": [
-    "1x",
-    "2x"
+    "2x",
+    "4x"
    ],
-   "default": "2x"
+   "default": "4x"
   },
   {
    "key": "osc_mode",

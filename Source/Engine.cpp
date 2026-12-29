@@ -1,4 +1,4 @@
-// Thin float interface to the KR-106 engine (engine/engine.cpp, unchanged from sd88me's port).
+// Thin float interface to the KR-106 engine (engine/engine.cpp, sd88me's port with 2x/4x oversampling and audible bender defaults).
 #include "engine/engine.cpp"
 #include "Engine.h"
 
