@@ -1,7 +1,8 @@
 {
  "format": 1,
  "noText": [
-  "chorus_off"
+  "chorus_off",
+  "init"
  ],
  "pageSize": [
   960,
@@ -125,7 +126,8 @@
     "oversample",
     "osc_mode",
     "ignore_vel",
-    "mono_retrig"
+    "mono_retrig",
+    "init"
    ]
   }
  ]

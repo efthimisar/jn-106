@@ -64,7 +64,7 @@ void KR106DSP<T>::SetParam(int paramIdx, double value)
       float s = mSliderVcfFreq;
       float hzJ6 = kr106::j6_vcf_freq_from_slider(s);
       float hzJ60 = kr106::j60_vcf_freq_from_slider(s);
-      uint16_t cutoffInt = static_cast<uint16_t>(s * 0x3F80);
+      uint16_t cutoffInt = static_cast<uint16_t>((s < 0.1f ? 2.f * s : 0.2f + (s - 0.1f) * (0.8f / 0.9f)) * 0x3F80);   // J106: μικρότερη νεκρή ζώνη κάτω
       float hzJ106 = kr106::dacToHz(cutoffInt);
       ForEachVoice([hzJ6, hzJ60, hzJ106, cutoffInt](kr106::Voice<T>& v) {
         v.mVcfFreq = hzJ6;

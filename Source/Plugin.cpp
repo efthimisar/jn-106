@@ -16,7 +16,7 @@ static const char* const pages[7][8] = {
     { "env_a", "env_d", "env_s", "env_r", "vca_mode", "chorus_off", "chorus_i", "chorus_ii" },
     { "lfo_rate", "lfo_delay", "lfo_mode", "dco_lfo", "bender_dco", "bender_vcf", "bender_lfo", "mod" },
     { "arpeggio", "arp_mode", "arp_range", "arp_rate", "arp_sync", "arp_div", "arp_limit_kbd", "transpose" },
-    { "adsr_mode", "oversample", "osc_mode", "ignore_vel", "mono_retrig", nullptr, nullptr, nullptr } };
+    { "adsr_mode", "oversample", "osc_mode", "ignore_vel", "mono_retrig", "init", nullptr, nullptr } };
 
 struct Spec
 {
@@ -39,7 +39,7 @@ public:
         for (int pg = 0; pg < 7; ++pg)
             for (int c = 0; c < 8 && pages[pg][c] != nullptr; ++c)
                 addSpec (pages[pg][c], table);
-        jassert (specs.size() == 53);
+        jassert (specs.size() == 54);
         for (auto& s : specs) seen.push_back (s.value());
         pending.reset (new std::atomic<float>[specs.size()]);
         for (size_t i = 0; i < specs.size(); ++i) pending[i] = unset;
@@ -55,6 +55,7 @@ public:
         for (size_t i = 0; i < specs.size(); ++i) if (specs[i].key == key) return (int) i;
         return -1;
     }
+    std::atomic<bool> initPatch { false };    // ο καθαρός ήχος INIT, ώσπου να διαλεχτεί άλλο patch
     String patchName() const
     {
         const int n = roundToInt (specs[(size_t) bankI].value()) * 64 + roundToInt (specs[(size_t) patchI].value());
@@ -122,6 +123,7 @@ public:
         XmlElement xml ("JN106");
         for (auto& s : specs) xml.setAttribute (s.key, (double) s.value());
         xml.setAttribute ("page", page.load());
+        xml.setAttribute ("initPatch", initPatch.load());
         copyXmlToBinary (xml, out);
     }
     void setStateInformation (const void* data, int size) override
@@ -132,6 +134,7 @@ public:
                 if (xml->hasAttribute (s.key))
                     s.param->setValueNotifyingHost (s.param->convertTo0to1 ((float) xml->getDoubleAttribute (s.key)));
             page = jlimit (0, 6, xml->getIntAttribute ("page"));
+            initPatch = xml->getBoolAttribute ("initPatch");
             restored = true;
         }
     }
@@ -168,6 +171,7 @@ private:
         if (key == "patch") { s.name = "Patch"; for (int n = 0; n < 64; ++n) s.options.add (String (n / 8 + 1) + String (n % 8 + 1)); }
         if (key == "pitch") { s.name = "Pitch Bend"; s.lo = -1; }
         if (key == "mod")   { s.name = "Mod Wheel"; }
+        if (key == "init")  { s.name = "Init"; s.options = { "Off", "On" }; }
         if (s.options.isEmpty())
         {
             auto* f = new AudioParameterFloat ({ key, 1 }, s.name, NormalisableRange<float> (s.lo, s.hi), s.def);
@@ -186,7 +190,11 @@ private:
     void apply (int i, float v)
     {
         auto& s = specs[(size_t) i];
-        if (s.key == "pitch")
+        if (s.key == "init")          // πλήκτρο: φορτώνει τον καθαρό ήχο και επιστρέφει στο Off
+        {
+            if (v > 0.5f) { loadInit(); pending[(size_t) i] = 0.0f; triggerAsyncUpdate(); }
+        }
+        else if (s.key == "pitch")
         {
             const int b = jlimit (0, 16383, roundToInt (v * 8192.0f) + 8192);
             const uint8_t m[3] = { 0xE0, (uint8_t) (b & 127), (uint8_t) (b >> 7) };
@@ -204,9 +212,21 @@ private:
         }
     }
 
+    void loadInit()      // μόνο saw, ανοιχτό φίλτρο, χωρίς chorus και διαμόρφωση
+    {
+        loadValues (JSON::parse (R"({ "adsr_mode": "J106", "lfo_rate": 0.24, "lfo_delay": 0, "lfo_mode": "Auto", "octave": "8'",
+            "dco_lfo": 0, "dco_pwm": 0.5, "pwm_mode": "Manual", "pulse": "Off", "saw": "On", "sub_sw": "Off", "dco_sub": 0, "dco_noise": 0,
+            "hpf": "1", "vcf_freq": 1, "vcf_res": 0, "vcf_env_inv": "Normal", "vcf_env": 0, "vcf_lfo": 0, "vcf_kbd": 0,
+            "vca_mode": "Env", "vca_level": 0.5, "env_a": 0, "env_d": 0.25, "env_s": 1, "env_r": 0.15, "chorus_i": "Off", "chorus_ii": "Off" })"));
+        initPatch = true;
+    }
     void loadPreset (int n)
     {
-        const auto values = presets[n]["values"];
+        initPatch = false;
+        loadValues (presets[n]["values"]);
+    }
+    void loadValues (const var& values)
+    {
         for (size_t i = 0; i < specs.size(); ++i)
         {
             const Identifier key (specs[i].key);
@@ -262,7 +282,7 @@ public:
             const auto bank = proc.specs[(size_t) proc.find ("bank")];
             const auto patch = proc.specs[(size_t) proc.find ("patch")];
             g.setColour (Colour (0xffff6046)); g.setFont (FontOptions (24.0f, Font::bold));
-            g.drawText (bank.options[roundToInt (bank.value())] + " " + patch.options[roundToInt (patch.value())] + "   " + proc.patchName(),
+            g.drawText (proc.initPatch ? String ("INIT") : bank.options[roundToInt (bank.value())] + " " + patch.options[roundToInt (patch.value())] + "   " + proc.patchName(),
                         nameBox, Justification::centred);
         }
         if (g.clipRegionIntersects (scopeBox)) drawScope (g);
@@ -273,6 +293,7 @@ public:
         drag = -1;
         if (prevBox.contains (e.getPosition())) { step (-1); return; }
         if (nextBox.contains (e.getPosition())) { step (1); return; }
+        if (initBox.contains (e.getPosition())) { choose (proc.specs[(size_t) proc.find ("init")], 1); return; }
         const auto* c = at (e);
         if (c == nullptr) return;
         auto& s = proc.specs[(size_t) c->spec];
@@ -335,10 +356,10 @@ private:
     std::map<String, Image> images;
     Image back;
     const Colour cream { 0xfff4efdc }, red { 0xffda423b }, blue { 0xff6faef0 };
-    const Rectangle<int> prevBox { 196, 30, 44, 46 }, nameBox { 250, 26, 450, 54 }, nextBox { 710, 30, 44, 46 }, scopeBox { 790, 22, 870, 64 };
+    const Rectangle<int> prevBox { 196, 30, 44, 46 }, nameBox { 250, 26, 450, 54 }, nextBox { 710, 30, 44, 46 }, initBox { 770, 30, 92, 46 }, scopeBox { 880, 22, 780, 64 };
     int drag = -1;
     float dragStart = 0;
-    bool moved = false, scopeQuiet = false;
+    bool moved = false, scopeQuiet = false, shownInit = false;
 
     void layout()
     {
@@ -369,7 +390,7 @@ private:
         group (3, "TUNE", false, { "tuning" });
         group (3, "BENDER", false, { "pitch", "bender_dco", "bender_vcf", "bender_lfo", "mod" });
         group (3, "SYSTEM", false, { "adsr_mode", "oversample", "osc_mode", "ignore_vel", "mono_retrig" });
-        jassert (cells.size() == proc.specs.size());
+        jassert (cells.size() == proc.specs.size() - 1);      // το INIT είναι το κουμπί στην πάνω λωρίδα
     }
 
     // Everything that never moves, drawn once: panel colour, printed labels (cut from the page art), bars, titles, boxes.
@@ -402,7 +423,7 @@ private:
             g.fillRect (gr.x + gr.width - 1, y + 12, 1, 182);
         }
         const int logoY = top + 3 * rowH;          // λογότυπο στις τρεις θέσεις που περισσεύουν
-        g.drawImage (image ("jn106p7-right.png"), 1322, logoY + 40, 356, 154, 120, 40, 356, 154);
+        g.drawImage (image ("jn106p7-right.png"), 1383, logoY + 40, 234, 154, 243, 40, 234, 154);
         g.setColour (blue);
         g.fillRect (1326, logoY + 8, W - 1332, 9);
         g.fillRect (1326, logoY + 196, W - 1332, 3);
@@ -411,6 +432,9 @@ private:
         g.setColour (cream); g.setFont (FontOptions (40.0f, Font::bold));
         g.drawText ("JN-106", 28, 20, 160, 64, Justification::centredLeft);
         g.setColour (Colour (0xff280e0e)); g.fillRoundedRectangle (nameBox.toFloat(), 6.0f);
+        g.setColour (Colour (0xffe8a03c)); g.fillRoundedRectangle (initBox.toFloat(), 5.0f);
+        g.setColour (Colour (0xff1e1e20)); g.setFont (FontOptions (20.0f, Font::bold));
+        g.drawText ("INIT", initBox, Justification::centred);
         for (const auto& b : { prevBox, nextBox })
         {
             g.setColour (Colour (0xffe8e2ce)); g.fillRoundedRectangle (b.toFloat(), 5.0f);
@@ -476,7 +500,8 @@ private:
             patchChanged = patchChanged || s.key == "bank" || s.key == "patch";
             repaint (c.area);
         }
-        if (patchChanged) repaint (nameBox);
+        if (patchChanged || shownInit != proc.initPatch) repaint (nameBox);
+        shownInit = proc.initPatch;
         float peak = 0.0f;
         for (const auto& x : proc.scope) peak = jmax (peak, std::abs (x.load (std::memory_order_relaxed)));
         const bool quiet = peak < 1.0e-4f;
