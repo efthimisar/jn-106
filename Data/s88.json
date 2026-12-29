@@ -1,0 +1,129 @@
+{
+ "format": 1,
+ "pageSize": [
+  960,
+  237
+ ],
+ "screens": 2,
+ "knobX": [
+  60,
+  180,
+  300,
+  420,
+  540,
+  660,
+  780,
+  900
+ ],
+ "tile": {
+  "w": 110,
+  "h": 124,
+  "y": 66,
+  "frames": 64
+ },
+ "valueY": 218,
+ "pages": [
+  {
+   "name": "PLAY",
+   "left": "jn106p1-left.png",
+   "right": "jn106p1-right.png",
+   "params": [
+    "bank",
+    "patch",
+    "master_vol",
+    "tuning",
+    "porta_mode",
+    "porta_rate",
+    "hold",
+    "pitch"
+   ]
+  },
+  {
+   "name": "DCO",
+   "left": "jn106p2-left.png",
+   "right": "jn106p2-right.png",
+   "params": [
+    "octave",
+    "pulse",
+    "saw",
+    "sub_sw",
+    "dco_sub",
+    "dco_noise",
+    "dco_pwm",
+    "pwm_mode"
+   ]
+  },
+  {
+   "name": "FILTER",
+   "left": "jn106p3-left.png",
+   "right": "jn106p3-right.png",
+   "params": [
+    "hpf",
+    "vcf_freq",
+    "vcf_res",
+    "vcf_env_inv",
+    "vcf_env",
+    "vcf_lfo",
+    "vcf_kbd",
+    "vca_level"
+   ]
+  },
+  {
+   "name": "ENV",
+   "left": "jn106p4-left.png",
+   "right": "jn106p4-right.png",
+   "params": [
+    "env_a",
+    "env_d",
+    "env_s",
+    "env_r",
+    "vca_mode",
+    "chorus_off",
+    "chorus_i",
+    "chorus_ii"
+   ]
+  },
+  {
+   "name": "LFO",
+   "left": "jn106p5-left.png",
+   "right": "jn106p5-right.png",
+   "params": [
+    "lfo_rate",
+    "lfo_delay",
+    "lfo_mode",
+    "dco_lfo",
+    "bender_dco",
+    "bender_vcf",
+    "bender_lfo",
+    "mod"
+   ]
+  },
+  {
+   "name": "ARP",
+   "left": "jn106p6-left.png",
+   "right": "jn106p6-right.png",
+   "params": [
+    "arpeggio",
+    "arp_mode",
+    "arp_range",
+    "arp_rate",
+    "arp_sync",
+    "arp_div",
+    "arp_limit_kbd",
+    "transpose"
+   ]
+  },
+  {
+   "name": "SYSTEM",
+   "left": "jn106p7-left.png",
+   "right": "jn106p7-right.png",
+   "params": [
+    "adsr_mode",
+    "oversample",
+    "osc_mode",
+    "ignore_vel",
+    "mono_retrig"
+   ]
+  }
+ ]
+}
